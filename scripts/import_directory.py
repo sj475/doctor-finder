@@ -632,9 +632,23 @@ class SupabaseRest:
         raise RuntimeError("Supabase request failed after retries.")
 
     def upsert(self, table: str, rows: List[Dict], conflict: str = "id") -> None:
+        unique_rows = {}
+
+        for row in rows:
+            key = tuple(row.get(column.strip()) for column in conflict.split(","))
+            unique_rows[key] = row
+
+        rows = list(unique_rows.values())
+
         for start in range(0, len(rows), 250):
             chunk = rows[start:start + 250]
-            self.request(table, "POST", chunk, params={"on_conflict": conflict}, prefer="resolution=merge-duplicates,return=minimal")
+            self.request(
+                table,
+                "POST",
+                chunk,
+                params={"on_conflict": conflict},
+                prefer="resolution=merge-duplicates,return=minimal"
+            )
 
     def rpc(self, name: str, payload: Dict):
         headers = {"apikey": self.key, "Content-Type": "application/json"}
