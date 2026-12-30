@@ -1,4 +1,4 @@
-name: .github/workflows/deploy.yml
+name: Test and deploy Doctor Finder
 
 on:
   push:
