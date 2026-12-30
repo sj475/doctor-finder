@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Search Texas healthcare organizations and facilities using public directory records and source links." />
+  <meta name="theme-color" content="#0f766e" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; script-src 'self'; style-src 'self'; style-src-attr 'none'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; upgrade-insecure-requests" />
+  <title>Doctor Finder | Find care in Texas</title>
+  <link rel="stylesheet" href="./assets/styles.css" />
+</head>
+<body>
+  <div class="app">
+    <div class="emergency-banner" role="note">
+      <span><strong>Emergency?</strong> Call <strong>911</strong> or go to the nearest ER. Mental health crisis? Call or text <strong>988</strong> (free, 24/7).</span>
+    </div>
+
+    <section class="verify-note notice-banner" role="note" aria-label="Directory data notice">
+    <strong>Public listings can change.</strong> Please call the practice to confirm its address, services, hours, availability, and whether it accepts your exact insurance plan. This directory is for finding providers, not for medical advice.
+  </section>
+  <div id="storageNotice" class="verify-note notice-banner storage-notice" role="status" hidden>
+    Your browser is not saving changes between visits. Saved clinics and preferences will reset when you close this page.
+  </div>
+
+  <header>
+      <div class="header-top">
+        <div>
+          <h1>Find care in Texas</h1>
+          <p>Look up healthcare organizations around Texas. Filter by location or care type, save a few options, and contact the practice to confirm current details.</p>
+        </div>
+        <div class="header-actions">
+          <button class="header-btn feature-btn" id="directoryUpdatesBtn" type="button">Directory updates</button>
+          <button class="header-btn" id="compareBtn" type="button">Compare Saved (0)</button>
+          <button class="header-btn" id="accountBtn" type="button">Sign in</button>
+          <button class="header-btn" id="openReviewBtn" type="button">Feedback</button>
+          <button class="header-btn" id="themeBtn" type="button" aria-label="Toggle dark mode">Dark mode</button>
+        </div>
+      </div>
+      <div class="stats-row">
+        <span class="stat-pill" id="statTotal">0 Listings</span>
+        <span class="stat-pill" id="statCities">0 Cities</span>
+        <span class="stat-pill" id="statVerified">Waiting for public-source data</span>
+        <span class="stat-pill" id="statHealth">Initial directory import pending</span>
+      </div>
+    </header>
+
+    <section class="controls" aria-label="Search and filter clinics">
+      <div class="search-bar">
+        <input type="search" id="searchInput" aria-label="Search practices by name, care type, city, or address" autocomplete="off" maxlength="120" placeholder="Search a practice, care type, city, or address..." />
+        <button class="btn" id="resetBtn" type="button">Reset Filters</button>
+      </div>
+
+      <div class="filter-grid">
+        <div class="filter-group">
+          <label for="categoryFilter">Care type</label>
+          <select id="categoryFilter"><option value="">All Categories</option></select>
+        </div>
+        <div class="filter-group">
+          <label for="cityFilter">City</label>
+          <select id="cityFilter"><option value="">All Cities</option></select>
+        </div>
+        <div class="filter-group">
+          <label for="insuranceFilter">Insurance (when listed)</label>
+          <select id="insuranceFilter"><option value="">Not provided in public feed</option></select>
+        </div>
+        <div class="filter-group">
+          <label for="planFilter">Plan type (when listed)</label>
+          <select id="planFilter">
+            <option value="">All Plans</option>
+            <option value="PPO">PPO</option>
+            <option value="HMO">HMO</option>
+            <option value="EPO">EPO</option>
+            <option value="Medicare">Medicare</option>
+            <option value="Medicaid">Medicaid</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="planNameInput">Exact plan name (confirmed records)</label>
+          <input class="form-input compact-input" id="planNameInput" type="search" maxlength="100" placeholder="Enter plan name" autocomplete="off" />
+        </div>
+        <div class="filter-group">
+          <label for="referralFilter">Referral (when listed)</label>
+          <select id="referralFilter">
+            <option value="">Any</option>
+            <option value="No">No Referral Needed</option>
+            <option value="Plan-dependent">Plan-Dependent</option>
+            <option value="Yes">Referral Required</option>
+          </select>
+        </div>
+        <div class="filter-group">
+          <label for="sortSelect">Sort By</label>
+          <select id="sortSelect">
+            <option value="name-asc">Name (A–Z)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="quick-pills" aria-label="Quick care filters">
+        <span class="quick-pills-label">Browse by care type:</span>
+        <button class="pill-btn" type="button" data-quick="Urgent Care">Urgent Care</button>
+        <button class="pill-btn" type="button" data-quick="General Health">Primary Care</button>
+        <button class="pill-btn" type="button" data-quick="Mental Health">Mental Health</button>
+        <button class="pill-btn" type="button" data-quick="Bones & Joints">Rehabilitation</button>
+        <button class="pill-btn" type="button" data-quick="Dental">Dental</button>
+      </div>
+
+      <div class="toggle-row">
+        <label><input type="checkbox" id="acceptingOnly" /> Only show practices marked as accepting patients</label>
+        <label><input type="checkbox" id="savedOnly" /> Saved practices only</label>
+        <label><input type="checkbox" id="walkInOnly" /> Walk-in / same-day listed</label>
+        <label><input type="checkbox" id="inNetworkOnly" /> Only show confirmed in-network matches</label>
+      </div>
+    </section>
+
+    <div class="toolbar">
+      <div id="resultCount" aria-live="polite">Showing 0 practices</div>
+      <div class="active-chips" id="activeSummary"></div>
+    </div>
+
+    <main class="grid" id="clinicGrid"></main>
+    <div class="load-more-wrap" id="loadMoreWrap" hidden>
+      <button class="btn btn-primary" id="loadMoreBtn" type="button">Show More Clinics</button>
+    </div>
+  </div>
+
+
+  <footer class="site-footer">
+    <strong>About this directory</strong><br>Public provider records are a starting point, not a guarantee that a location is licensed, open, or accepting patients. Confirm services, hours, insurance, and appointments directly. <a href="https://download.cms.gov/nppes/NPI_Files.html" target="_blank" rel="noopener noreferrer">CMS NPI data source</a> · <a href="https://www.hhs.texas.gov/providers/health-care-facilities-regulation" target="_blank" rel="noopener noreferrer">Texas facility licensing</a> · <a href="https://www.dshs.texas.gov/services-near-you" target="_blank" rel="noopener noreferrer">Texas DSHS services and local health departments</a>
+  </footer>
+
+  <!-- Clinic Detail Modal -->
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal">
+      <div class="modal-header">
+        <div>
+          <span class="category-badge" id="modalCategory"></span>
+          <h2 id="modalTitle" class="modal-title"></h2>
+        </div>
+        <button class="close-btn" id="closeModal" type="button" aria-label="Close details">&times;</button>
+      </div>
+      <div class="detail-list" id="modalDetails"></div>
+      <p class="verify-note">Public directory information can lag behind real-world changes. Contact the practice and your insurer before relying on hours, services, or coverage information.</p>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+  <!-- Compare Modal -->
+  <div class="modal-backdrop" id="compareBackdrop" role="dialog" aria-modal="true" aria-labelledby="compareTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <h2 id="compareTitle">Compare Saved Clinics</h2>
+        <button class="close-btn" id="closeCompare" type="button" aria-label="Close comparison">&times;</button>
+      </div>
+      <div id="compareBody"></div>
+    </div>
+  </div>
+
+  <!-- Directory data updates -->
+  <div class="modal-backdrop" id="updatesBackdrop" role="dialog" aria-modal="true" aria-labelledby="updatesTitle">
+    <div class="modal modal-wide">
+      <div class="modal-header">
+        <div>
+          <span class="category-badge">Directory maintenance</span>
+          <h2 id="updatesTitle" class="modal-title">Directory updates</h2>
+        </div>
+        <button class="close-btn" id="closeUpdates" type="button" aria-label="Close directory updates">&times;</button>
+      </div>
+
+      <p class="verify-note">
+        <strong>About the directory:</strong> Listings are assembled from public provider and facility records. A registry entry is not proof that a location is open, licensed, accepting patients, or in-network. We show the source and update date when available; please confirm important details with the practice.
+      </p>
+      <div class="form-layout">
+        <div class="form-row">
+          <div class="field full-width-field">
+            <label for="dataFeedUrl">Directory data file</label>
+            <input id="dataFeedUrl" class="form-input" type="url" value="./data/texas-clinics.json" placeholder="./data/texas-clinics.json" />
+          </div>
+        </div>
+        <div class="toggle-row">
+          <label><input type="checkbox" id="autoLoadFeed" checked /> Check for the latest published directory when this page opens</label>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" id="refreshFeedBtn" type="button">Check for updates</button>
+          <button class="btn" id="runSelfTestBtn" type="button">Check page data</button>
+        </div>
+      </div>
+      <div class="status-note" id="updatesStatus" role="status" aria-live="polite">The page can load the latest published directory from the configured data file.</div>
+      <div class="diff-list" id="updatesDetails"></div>
+      <p class="caption caption-spaced">Automatic refreshes run only when the directory-import workflow is installed and enabled in the hosting repository. A downloaded HTML file cannot run scheduled updates on its own.</p>
+      <p class="caption caption-tight">Public sources: <a href="https://download.cms.gov/nppes/NPI_Files.html" target="_blank" rel="noopener noreferrer">CMS NPI files</a> · <a href="https://www.hhs.texas.gov/providers/health-care-facilities-regulation" target="_blank" rel="noopener noreferrer">Texas HHSC facility directories</a> · <a href="https://www.dshs.texas.gov/services-near-you" target="_blank" rel="noopener noreferrer">Texas DSHS clinics</a> · <a href="https://findahealthcenter.hrsa.gov/" target="_blank" rel="noopener noreferrer">HRSA health centers</a> · <a href="./data/directory-changes.json" target="_blank" rel="noopener noreferrer">Recent directory change log</a>.</p>
+    </div>
+  </div>
+
+  <!-- Account access: Supabase Auth when configured. -->
+  <div class="modal-backdrop" id="accountBackdrop" role="dialog" aria-modal="true" aria-labelledby="accountTitle" hidden>
+    <section class="modal" role="document">
+      <div class="modal-header">
+        <div>
+          <span class="category-badge">Your Doctor Finder account</span>
+          <h2 id="accountTitle" class="modal-title">Sign in or create an account</h2>
+        </div>
+        <button class="close-btn" id="closeAccount" type="button" aria-label="Close account dialog">&times;</button>
+      </div>
+      <p class="verify-note" id="accountDescription">An account lets you keep your saved practices and send feedback across devices. Do not enter medical records or sensitive health information here.</p>
+      <div class="form-layout">
+        <div class="field">
+          <label for="accountEmail">Email address</label>
+          <input class="form-input" id="accountEmail" type="email" maxlength="254" autocomplete="email" required />
+        </div>
+        <div class="field">
+          <label for="accountPassword">Password</label>
+          <input class="form-input" id="accountPassword" type="password" minlength="8" maxlength="128" autocomplete="current-password" required />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" id="accountSubmit" type="button">Sign in</button>
+          <button class="btn" id="accountModeToggle" type="button">Create an account</button>
+          <button class="btn btn-danger" id="accountSignOut" type="button" hidden>Sign out</button>
+        </div>
+        <div class="status-note" id="accountStatus" role="status" aria-live="polite">Account features are available after connecting Supabase in assets/config.js.</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Lightweight feedback invitation: appears only after meaningful use. -->
+  <aside class="review-nudge" id="reviewNudge" role="region" aria-label="Share feedback" hidden>
+    <button class="nudge-close" id="dismissNudgeBtn" type="button" aria-label="Dismiss feedback invitation">&times;</button>
+    <div class="nudge-mark" aria-hidden="true">✦</div>
+    <div class="nudge-copy">
+      <p class="nudge-eyebrow">A QUICK CHECK-IN</p>
+      <h2>How is your search going?</h2>
+      <p>A rating or a short suggestion helps us make this directory easier to use.</p>
+      <div class="nudge-actions">
+        <button class="btn btn-primary" id="nudgeReviewBtn" type="button">Share feedback</button>
+        <button class="text-btn" id="snoozeNudgeBtn" type="button">Maybe later</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Review dialog -->
+  <div class="modal-backdrop review-backdrop" id="reviewBackdrop" role="dialog" aria-modal="true" aria-labelledby="reviewModalTitle" aria-describedby="reviewModalDescription" hidden>
+    <section class="modal review-modal" role="document">
+      <div class="review-modal-topline">
+        <span class="review-brand-mark" aria-hidden="true">✦</span>
+        <button class="close-btn" id="closeReview" type="button" aria-label="Close feedback dialog">&times;</button>
+      </div>
+      <div class="review-heading">
+        <p class="review-eyebrow">YOUR FEEDBACK</p>
+        <h2 id="reviewModalTitle">How was your experience?</h2>
+        <p id="reviewModalDescription">A little feedback helps us make Doctor Finder clearer and more useful.</p>
+      </div>
+      <div class="review-rating-panel">
+        <strong>How helpful was the directory?</strong>
+        <div class="star-picker" id="starPicker" role="group" aria-label="Choose a rating from one to five stars">
+          <button class="star-btn" type="button" data-star="1" aria-label="1 star" aria-pressed="false">★</button>
+          <button class="star-btn" type="button" data-star="2" aria-label="2 stars" aria-pressed="false">★</button>
+          <button class="star-btn" type="button" data-star="3" aria-label="3 stars" aria-pressed="false">★</button>
+          <button class="star-btn" type="button" data-star="4" aria-label="4 stars" aria-pressed="false">★</button>
+          <button class="star-btn" type="button" data-star="5" aria-label="5 stars" aria-pressed="false">★</button>
+        </div>
+        <p class="rating-hint" id="ratingHint" aria-live="polite">Select a rating to continue.</p>
+      </div>
+      <div class="field review-comment-field">
+        <label for="reviewComment">Anything we could improve? <span class="optional-label">OPTIONAL</span></label>
+        <textarea id="reviewComment" class="form-input" rows="4" maxlength="800" placeholder="For example, tell us what was easy to find or what information was missing."></textarea>
+        <div class="character-count"><span id="commentCount">0</span>/800</div>
+      </div>
+      <p class="review-privacy-note" id="reviewPrivacyNote"><span aria-hidden="true">🔒</span> Feedback is saved only in this browser unless you sign in and connect the secure feedback service. Do not include private medical information.</p>
+      <div class="review-actions">
+        <button class="btn" id="deferFromModalBtn" type="button">Not now</button>
+        <button class="btn btn-primary" id="submitReviewBtn" type="button" disabled>Save feedback</button>
+      </div>
+      <div class="review-saved-box" id="reviewSavedBox" role="status" aria-live="polite" hidden></div>
+    </section>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toastBox" role="status" aria-live="polite"></div>
+
+  <script src="./assets/config.js" defer></script>
+  <script src="./assets/app.js" defer></script>
+</body>
+</html>

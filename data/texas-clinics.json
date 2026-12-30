@@ -1,0 +1,10 @@
+{
+  "metadata": {
+    "title": "Texas healthcare directory",
+    "generatedAt": null,
+    "recordCount": 0,
+    "sources": [],
+    "notice": "Initial empty feed. Populate through the reviewed directory-import workflow before launch."
+  },
+  "clinics": []
+}
