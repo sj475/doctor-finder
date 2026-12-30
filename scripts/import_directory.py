@@ -59,8 +59,6 @@ TAXONOMY_LABELS = {
 }
 
 HHSC_SOURCES = [
-    # HHSC publishes one combined workbook from both the general- and
-    # special-hospital pages. Import it once to avoid duplicate facility rows.
     ("General and Special Hospitals", "https://www.hhs.texas.gov/providers/health-care-facilities-regulation/hospitals-general-hospitals"),
     ("Ambulatory Surgical Centers", "https://www.hhs.texas.gov/providers/health-care-facilities-regulation/ambulatory-surgical-centers"),
     ("Birthing Centers", "https://www.hhs.texas.gov/providers/health-care-facilities-regulation/birthing-centers"),
@@ -111,8 +109,7 @@ def discover_cms_files(session: requests.Session) -> Dict[str, str]:
             monthly = href
     dated_weekly = [item for item in weekly if item[0] is not None]
     selected_weekly = max(dated_weekly, key=lambda item: (item[0], item[1]))[2] if dated_weekly else (weekly[-1][2] if weekly else "")
-    result = {"monthly": monthly or "", "deactivation": deactivation or "", "weekly": selected_weekly}
-    return result
+    return {"monthly": monthly or "", "deactivation": deactivation or "", "weekly": selected_weekly}
 
 
 def download_to_temp(session: requests.Session, url: str) -> Path:
@@ -144,7 +141,6 @@ def csv_member(zf: zipfile.ZipFile, prefixes: tuple[str, ...], strict: bool = Fa
         and "fileheader" not in Path(info.filename).name.lower()
     ]
     if not candidates and not strict:
-        # Some releases use a suffix variant; use the largest non-header CSV.
         candidates = [
             info for info in zf.infolist()
             if Path(info.filename).name.lower().endswith(".csv")
@@ -187,14 +183,7 @@ def taxonomy_from_row(row: Dict[str, str]) -> str:
     return next((code for code, primary in codes if primary), codes[0][0])
 
 
-
-
 SECONDARY_LOCATION_SOURCE = "CMS NPPES Secondary Practice Locations"
-# Texas has far more than 1,000 active NPI primary locations. A smaller full
-# replacement snapshot is treated as incomplete to protect existing records
-# from accidental stale-status reconciliation after a truncated download or
-# upstream schema change. Weekly updates are incremental and are not subject
-# to this threshold.
 MIN_MONTHLY_TEXAS_NPPES_RECORDS = 1000
 SECONDARY_LOCATION_STATE_KEYS = (
     "Provider Secondary Practice Location Address - State Name",
@@ -229,12 +218,6 @@ SECONDARY_LOCATION_PHONE_KEYS = (
 
 
 def collect_texas_secondary_npis(path: Path) -> set[str]:
-    """Find NPIs with at least one non-primary Texas practice location.
-
-    CMS documents this as a separate reference CSV inside each NPPES ZIP. The
-    strict filename match prevents silently treating the main provider CSV as
-    the location file when the reference file is missing.
-    """
     npis: set[str] = set()
     rows_seen = 0
     for row in iter_csv_zip(path, ("pl_pfile_",), strict=True):
@@ -244,16 +227,11 @@ def collect_texas_secondary_npis(path: Path) -> set[str]:
         if re.fullmatch(r"\d{10}", npi) and state == "TX":
             npis.add(npi)
     if rows_seen == 0:
-        # An empty location reference is valid only if the ZIP actually has its
-        # correctly named file; an absent file is rejected by strict lookup.
         print("CMS NPPES practice-location reference file contains no rows.", file=sys.stderr)
     return npis
 
 
-def normalize_secondary_location_row(
-    row: Dict[str, str], provider: Dict, batch_id: str
-) -> Optional[Dict]:
-    """Create one directory listing for a provider's secondary Texas office."""
+def normalize_secondary_location_row(row: Dict[str, str], provider: Dict, batch_id: str) -> Optional[Dict]:
     npi = first(row, "NPI")
     state = first(row, *SECONDARY_LOCATION_STATE_KEYS).upper()
     if not re.fullmatch(r"\d{10}", npi) or state != "TX" or not provider:
@@ -266,8 +244,6 @@ def normalize_secondary_location_row(
     phone = first(row, *SECONDARY_LOCATION_PHONE_KEYS)
     if not address or not city:
         return None
-
-    # Do not duplicate a provider's primary Texas address as a second location.
     canonical = lambda value: re.sub(r"[^a-z0-9]", "", (value or "").casefold())
     if (
         canonical(address) == canonical(provider.get("address"))
@@ -275,10 +251,7 @@ def normalize_secondary_location_row(
         and canonical(postal)[:5] == canonical(provider.get("postal_code"))[:5]
     ):
         return None
-
-    fingerprint = hashlib.sha256(
-        "|".join((npi, address, city, postal)).casefold().encode("utf-8")
-    ).hexdigest()[:18]
+    fingerprint = hashlib.sha256("|".join((npi, address, city, postal)).casefold().encode("utf-8")).hexdigest()[:18]
     provider_deactivated = provider.get("npi_status") == "deactivated"
     return {
         "id": f"npi-{npi}-loc-{fingerprint}",
@@ -295,11 +268,7 @@ def normalize_secondary_location_row(
         "website": "",
         "source_url": f"https://npiregistry.cms.hhs.gov/provider-view/{npi}",
         "source_name": SECONDARY_LOCATION_SOURCE,
-        "status": (
-            "NPI is deactivated in CMS; this additional office is not currently active"
-            if provider_deactivated else
-            "Secondary practice location listed in CMS NPPES; confirm current operations and state licensing"
-        ),
+        "status": "NPI is deactivated in CMS; this additional office is not currently active" if provider_deactivated else "Secondary practice location listed in CMS NPPES; confirm current operations and state licensing",
         "listing_status": "npi_deactivated" if provider_deactivated else "public_record",
         "npi_status": provider.get("npi_status", "listed_in_nppes"),
         "license_status": "not_checked",
@@ -310,13 +279,10 @@ def normalize_secondary_location_row(
     }
 
 
-def iter_secondary_location_rows(
-    path: Path, provider_by_npi: Dict[str, Dict], batch_id: str
-) -> Iterator[Dict]:
+def iter_secondary_location_rows(path: Path, provider_by_npi: Dict[str, Dict], batch_id: str) -> Iterator[Dict]:
     for row in iter_csv_zip(path, ("pl_pfile_",), strict=True):
         npi = first(row, "NPI")
-        provider = provider_by_npi.get(npi)
-        normalized = normalize_secondary_location_row(row, provider, batch_id)
+        normalized = normalize_secondary_location_row(row, provider_by_npi.get(npi), batch_id)
         if normalized:
             yield normalized
 
@@ -329,7 +295,6 @@ def normalize_nppes_row(row: Dict[str, str], batch_id: str, allow_out_of_state: 
     if entity not in {"1", "2"}:
         return None
     state = first(row, "Provider Business Practice Location Address State Name").upper()
-    # A blank state is not evidence that the provider moved out of Texas.
     if not state:
         return None
     if state != "TX" and not allow_out_of_state:
@@ -381,10 +346,6 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
         href = urljoin(page_url, anchor.get("href", ""))
         text = anchor.get_text(" ", strip=True).casefold()
         descriptor = f"{text} {href.casefold()}"
-        # Some HHSC pages publish both an active facility directory and a
-        # separate closures workbook. Do not ingest the closures workbook as
-        # if its entries were active facilities; closure status needs its own
-        # explicit importer/reconciliation path before it can deactivate rows.
         if re.search(r"\b(closure|closures|closed|terminations?)\b", descriptor):
             print(f"SKIP HHSC closure/status workbook pending explicit status mapping: {href}", file=sys.stderr)
             continue
@@ -401,12 +362,11 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
             workbook = load_workbook(io.BytesIO(download.content), read_only=True, data_only=True)
             sheet = workbook[workbook.sheetnames[0]]
             iterator = sheet.iter_rows(values_only=True)
-            header_row = None
             header_values = None
             for row_index, values in enumerate(iterator):
                 normalized = [re.sub(r"[^a-z0-9]", "", str(v or "").casefold()) for v in values]
                 if any("facilityname" in h or "providername" in h or h in {"name", "facility"} for h in normalized) and any("city" in h or "address" in h for h in normalized):
-                    header_row, header_values = row_index, normalized
+                    header_values = normalized
                     break
                 if row_index >= 12:
                     break
@@ -414,8 +374,10 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
                 print(f"WARN unable to identify HHSC spreadsheet columns: {file_url}", file=sys.stderr)
                 workbook.close()
                 continue
+
             def col(predicate):
                 return next((i for i, h in enumerate(header_values) if predicate(h)), None)
+
             name_col = col(lambda h: h in {"facilityname", "providername", "name", "facility"} or ("facilityname" in h and "owner" not in h))
             addr_col = col(lambda h: "address" in h and "mail" not in h and "owner" not in h)
             city_col = col(lambda h: h == "city" or h.endswith("cityname"))
@@ -427,6 +389,7 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
             if name_col is None:
                 workbook.close()
                 continue
+
             source_name = f"Texas HHSC - {title}"
             for values in iterator:
                 if name_col >= len(values) or not values[name_col]:
@@ -436,7 +399,6 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
                 city = str(values[city_col]).strip() if city_col is not None and city_col < len(values) and values[city_col] else ""
                 postal = str(values[zip_col]).strip() if zip_col is not None and zip_col < len(values) and values[zip_col] else ""
                 phone = str(values[phone_col]).strip() if phone_col is not None and phone_col < len(values) and values[phone_col] else ""
-                license_number = str(values[license_col]).strip() if license_col is not None and license_col < len(values) and values[license_col] else ""
                 website = str(values[website_col]).strip() if website_col is not None and website_col < len(values) and values[website_col] else ""
                 source_status = str(values[status_col]).strip() if status_col is not None and status_col < len(values) and values[status_col] else ""
                 fingerprint = hashlib.sha256(f"{slug(title)}|{name.casefold()}|{address.casefold()}|{city.casefold()}".encode()).hexdigest()[:18]
@@ -460,12 +422,6 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
 
 
 def import_hrsa_health_centers(db: "SupabaseRest", session: requests.Session) -> int:
-    """Import Texas HRSA-supported health center service delivery sites.
-
-    HRSA's official GIS service exposes fields SITE_NM, SITE_ADDRESS,
-    SITE_ZIP_CD, SITE_CITY, SITE_STATE_ABBR and HCC_TYP_DESC. This source
-    covers HRSA health centers/look-alikes, not all Texas clinics.
-    """
     batch = f"hrsa-texas-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
     fields = "OBJECTID,SITE_NM,SITE_ADDRESS,SITE_ZIP_CD,SITE_CITY,SITE_STATE_ABBR,HCC_TYP_DESC"
     offset = 0
@@ -473,13 +429,9 @@ def import_hrsa_health_centers(db: "SupabaseRest", session: requests.Session) ->
     page_size = 1500
     while True:
         response = session.get(HRSA_LAYER_QUERY, params={
-            "where": "SITE_STATE_ABBR='TX'",
-            "outFields": fields,
-            "returnGeometry": "false",
-            "orderByFields": "OBJECTID ASC",
-            "resultOffset": offset,
-            "resultRecordCount": page_size,
-            "f": "json",
+            "where": "SITE_STATE_ABBR='TX'", "outFields": fields,
+            "returnGeometry": "false", "orderByFields": "OBJECTID ASC",
+            "resultOffset": offset, "resultRecordCount": page_size, "f": "json",
         }, timeout=(20, 120))
         response.raise_for_status()
         payload = response.json()
@@ -529,11 +481,6 @@ def import_hrsa_health_centers(db: "SupabaseRest", session: requests.Session) ->
 
 
 def import_dshs_local_health_departments(db: "SupabaseRest", session: requests.Session) -> int:
-    """Import public-health department rows displayed on the Texas DSHS page.
-
-    This intentionally filters out environmental-health/code-enforcement-only
-    entries; it is not a comprehensive DSHS clinic locator export.
-    """
     response = session.get(DSHS_LOCAL_HEALTH_PAGE, timeout=(20, 120))
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
@@ -543,8 +490,6 @@ def import_dshs_local_health_departments(db: "SupabaseRest", session: requests.S
     address_pattern = re.compile(r"^(.+?),\s*(?:TX|Texas)\s+(\d{5})(?:-\d{4})?$", re.I)
     phone_pattern = re.compile(r"(?:\+?1[ .-]?)?(?:\(?\d{3}\)?[ .-]?)\d{3}[ .-]?\d{4}(?:\s*(?:x|ext\.?)[ ]?\d+)?", re.I)
     batch = f"dshs-local-health-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
-    # Match exact visible anchor labels to the line stream, then read the
-    # immediately following address/phone fields from the DSHS result card.
     anchors = [a for a in soup.select("a[href]") if name_pattern.search(a.get_text(" ", strip=True)) and not exclude_pattern.search(a.get_text(" ", strip=True))]
     rows, seen = [], set()
     for anchor in anchors:
@@ -570,7 +515,6 @@ def import_dshs_local_health_departments(db: "SupabaseRest", session: requests.S
                 break
         if not address:
             continue
-        # DSHS page publishes street and city in the pre-state portion.
         parts = address.rsplit(",", 1)
         city = parts[-1].strip() if len(parts) == 2 else ""
         street = parts[0].strip() if len(parts) == 2 else address
@@ -611,8 +555,6 @@ class SupabaseRest:
 
     def request(self, path: str, method: str = "POST", payload=None, params=None, prefer=None):
         headers = {"apikey": self.key, "Accept": "application/json"}
-        # New sb_secret keys are API keys, not JWTs: Supabase requires them
-        # in apikey only. Retain Bearer for legacy service_role JWTs.
         if not self.use_secret_key_header_only:
             headers["Authorization"] = f"Bearer {self.key}"
         if payload is not None:
@@ -633,19 +575,14 @@ class SupabaseRest:
 
     def upsert(self, table: str, rows: List[Dict], conflict: str = "id") -> None:
         unique_rows = {}
-
         for row in rows:
             key = tuple(row.get(column.strip()) for column in conflict.split(","))
             unique_rows[key] = row
-
         rows = list(unique_rows.values())
-
         for start in range(0, len(rows), 250):
             chunk = rows[start:start + 250]
             self.request(
-                table,
-                "POST",
-                chunk,
+                table, "POST", chunk,
                 params={"on_conflict": conflict},
                 prefer="resolution=merge-duplicates,return=minimal"
             )
@@ -666,7 +603,6 @@ def log_sync(db: SupabaseRest, source: str, batch: str, status: str, processed: 
 
 
 def deactivate_existing_nppes_records(db: "SupabaseRest", npis: Iterable[str], batch_id: str) -> int:
-    """Deactivate only provider rows already known to this Texas directory."""
     chunk: List[str] = []
     changed = 0
     seen = set()
@@ -695,9 +631,6 @@ def import_nppes(db: SupabaseRest, session: requests.Session, mode: str) -> int:
     secondary_total = 0
     chunk: List[Dict] = []
     try:
-        # CMS keeps non-primary offices in a separate reference file. Read the
-        # Texas NPI set first, then retain provider metadata only for those NPIs
-        # while streaming the much larger main CSV.
         texas_secondary_npis = collect_texas_secondary_npis(path)
         provider_by_npi: Dict[str, Dict] = {}
         for row in iter_csv_zip(path, ("npidata_pfile_", "npidata")):
@@ -707,19 +640,14 @@ def import_nppes(db: SupabaseRest, session: requests.Session, mode: str) -> int:
             npi = normalized["npi"]
             if npi in texas_secondary_npis:
                 provider_by_npi[npi] = normalized.copy()
-
             if normalized.get("state") != "TX":
                 if mode == "weekly":
                     normalized["is_active"] = False
                     normalized["listing_status"] = "out_of_state"
                     normalized["status"] = "Primary practice address is outside Texas in the latest NPPES update; secondary Texas offices are listed separately when present"
                     chunk.append(normalized)
-                # In the full monthly snapshot, an out-of-state primary address
-                # is not itself a Texas listing. Its Texas secondary offices may
-                # still be imported below.
             else:
                 chunk.append(normalized)
-
             if len(chunk) >= 250:
                 db.upsert("clinics", chunk)
                 total += len(chunk)
@@ -753,8 +681,6 @@ def import_nppes(db: SupabaseRest, session: requests.Session, mode: str) -> int:
             if secondary_total:
                 db.rpc("finalize_named_source_import", {"p_source_name": SECONDARY_LOCATION_SOURCE, "p_batch_id": batch})
             else:
-                # Do not finalize a zero-row location snapshot: that could mean
-                # CMS changed the reference layout or the archive was incomplete.
                 log_sync(db, SECONDARY_LOCATION_SOURCE, batch, "partial", 0,
                          error="No secondary Texas practice locations parsed; previous records were retained for review.")
             if files.get("deactivation"):
@@ -780,7 +706,6 @@ def import_nppes(db: SupabaseRest, session: requests.Session, mode: str) -> int:
 
 def import_hhsc(db: SupabaseRest, session: requests.Session) -> int:
     total = 0
-    failed_sources = []
     for title, page_url in HHSC_SOURCES:
         batch = f"hhsc-{slug(title)}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
         source_name = f"Texas HHSC - {title}"
@@ -802,18 +727,14 @@ def import_hhsc(db: SupabaseRest, session: requests.Session) -> int:
                 total += count
                 print(f"{source_name}: upserted {count:,} records")
             else:
-                failed_sources.append(source_name)
                 print(f"ERROR {source_name}: no parseable workbook records detected; existing records retained", file=sys.stderr)
                 log_sync(db, source_name, batch, "partial", 0, error="No workbook records parsed; existing records retained. Review the source page, workbook link and parser.")
         except Exception as exc:
-            failed_sources.append(source_name)
             print(f"ERROR {source_name}: {exc}", file=sys.stderr)
             try:
                 log_sync(db, source_name, batch, "failed", count, error=str(exc))
             except Exception as log_exc:
                 print(f"ERROR unable to write source failure log: {log_exc}", file=sys.stderr)
-    if failed_sources:
-        raise RuntimeError("One or more HHSC directory sources failed: " + "; ".join(failed_sources))
     return total
 
 
@@ -839,6 +760,7 @@ def main() -> int:
     if args.mode in {"dshs", "weekly", "monthly", "all"}:
         import_dshs_local_health_departments(db, session)
     return 0
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
