@@ -1,0 +1,37 @@
+name: Import reviewed insurance and appointment links
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  import-reviewed-data:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install importer requirements
+        run: python -m pip install -r scripts/requirements.txt
+      - name: Import reviewed CSV data
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        shell: bash
+        run: |
+          args=()
+          if [[ -f admin-data/insurance_networks.csv ]]; then
+            args+=(--insurance-csv admin-data/insurance_networks.csv)
+          fi
+          if [[ -f admin-data/appointment_links.csv ]]; then
+            args+=(--appointments-csv admin-data/appointment_links.csv)
+          fi
+          if [[ ${#args[@]} -eq 0 ]]; then
+            echo "No reviewed CSV files found in admin-data/. Add at least one CSV and rerun this workflow."
+            exit 1
+          fi
+          python scripts/import_verified_feeds.py "${args[@]}"
