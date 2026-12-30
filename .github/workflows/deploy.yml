@@ -1,3 +1,4 @@
+
 name: Test and deploy Doctor Finder
 
 on:
@@ -20,25 +21,33 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements-dev.txt -r scripts/requirements.txt
           python -m playwright install --with-deps chromium
+
       - name: Check JavaScript syntax
         run: node --check assets/app.js
+
       - name: Compile Python scripts
         run: python -m compileall -q scripts tests
+
       - name: Run frontend browser tests
         run: python tests/test_app.py
+
       - name: Run signed-in user-flow integration tests
         run: python tests/test_v5_integration.py
+
       - name: Run directory and verified-data importer tests
         run: python tests/test_import_directory.py
+
       - name: Validate release security and assets
         run: python scripts/validate_release.py
 
@@ -53,21 +62,32 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Install deployment dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt -r scripts/requirements.txt
+
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
+
       - name: Build minimal static site
         run: python scripts/build_site.py
+
       - name: Upload static website
         uses: actions/upload-pages-artifact@v4
         with:
           path: dist
+
       - name: Deploy website
         id: deployment
         uses: actions/deploy-pages@v4
