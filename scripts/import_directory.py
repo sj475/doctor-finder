@@ -338,6 +338,123 @@ def normalize_nppes_row(row: Dict[str, str], batch_id: str, allow_out_of_state: 
 
 
 def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch_id: str) -> Iterator[Dict]:
+    # The General and Special Hospitals directory has a stable direct Excel
+    # download. Fetch it directly so a 403 on the HHSC HTML page does not block
+    # this source. Other HHSC categories continue using their existing page-link
+    # discovery below.
+    if title == "General and Special Hospitals":
+        file_url = (
+            "https://www.hhs.texas.gov/sites/default/files/documents/"
+            "general-special-hospital-list.xlsx"
+        )
+        download = session.get(file_url, timeout=(20, 120))
+        download.raise_for_status()
+        if not download.content:
+            raise ValueError("HHSC hospital workbook download was empty.")
+
+        workbook = load_workbook(
+            io.BytesIO(download.content), read_only=True, data_only=True
+        )
+        try:
+            sheet = workbook[workbook.sheetnames[0]]
+            rows = sheet.iter_rows(values_only=True)
+            header_map = None
+
+            # HHSC's workbook may have a report-date / license-status notice
+            # before the actual header row. Find the row by its known columns.
+            for row_index, values in enumerate(rows):
+                normalized = [
+                    re.sub(r"[^a-z0-9]", "", str(value or "").casefold())
+                    for value in values
+                ]
+                if {"name", "licensenumber", "address", "city", "zip", "phone"}.issubset(set(normalized)):
+                    header_map = {}
+                    for index, header in enumerate(normalized):
+                        if header and header not in header_map:
+                            header_map[header] = index
+                    break
+                if row_index >= 12:
+                    break
+
+            if header_map is None:
+                raise ValueError(
+                    "Could not identify NAME, LICENSE_NUMBER, ADDRESS, CITY, ZIP and PHONE headers in the HHSC hospital workbook."
+                )
+
+            def value_at(values, column: str) -> str:
+                index = header_map.get(column)
+                if index is None or index >= len(values):
+                    return ""
+                value = values[index]
+                if value is None:
+                    return ""
+                if isinstance(value, float) and value.is_integer():
+                    return str(int(value))
+                return str(value).strip()
+
+            source_name = "Texas HHSC - General and Special Hospitals"
+            imported = 0
+            for values in rows:
+                name = value_at(values, "name")
+                if not name:
+                    continue
+
+                license_number = value_at(values, "licensenumber")
+                ccn = value_at(values, "ccnnumber")
+                address = value_at(values, "address")
+                city = value_at(values, "city")
+                state = value_at(values, "state") or "TX"
+                postal = value_at(values, "zip")
+                phone = value_at(values, "phone")
+                facility_type = value_at(values, "typeofacility")
+
+                # Include the physical address in the identity. A single
+                # license can legitimately cover multiple hospital locations.
+                identity = "|".join((
+                    license_number,
+                    name.casefold(),
+                    address.casefold(),
+                    city.casefold(),
+                    postal,
+                ))
+                fingerprint = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:18]
+
+                yield {
+                    "id": f"hhsc-hospitals-{fingerprint}",
+                    "npi": "",
+                    "entity_type": "facility",
+                    "name": name[:180],
+                    "category": facility_type[:120] or "General and Special Hospital",
+                    "primary_taxonomy": "",
+                    "city": city[:90],
+                    "state": state[:2].upper(),
+                    "postal_code": postal[:12],
+                    "address": address[:250],
+                    "phone": phone[:40],
+                    "website": "",
+                    "source_url": file_url,
+                    "source_name": source_name,
+                    "status": (
+                        "Listed in Texas HHSC General and Special Hospitals directory; "
+                        "current license status must be verified through the Texas public license search"
+                    ),
+                    "listing_status": "public_record",
+                    "npi_status": "not_applicable",
+                    "license_status": "not_verified",
+                    "source_status": f"license={license_number};ccn={ccn}"[:100],
+                    "updated_at": utc_now(),
+                    "last_seen_batch": batch_id,
+                    "is_active": True,
+                }
+                imported += 1
+
+            if imported == 0:
+                raise ValueError("HHSC hospital workbook contained no hospital records.")
+            print(f"HHSC General and Special Hospitals: parsed {imported:,} workbook rows")
+        finally:
+            workbook.close()
+        return
+
     response = session.get(page_url, timeout=(20, 90))
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
@@ -481,7 +598,7 @@ def import_hrsa_health_centers(db: "SupabaseRest", session: requests.Session) ->
 
 
 def import_dshs_local_health_departments(db: "SupabaseRest", session: requests.Session) -> int:
-    response = session.get(DSHS_LOCAL_HEALTH_PAGE, timeout=(20, 120))
+        response = session.get(DSHS_LOCAL_HEALTH_PAGE, timeout=(20, 120))
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
     lines = [" ".join(str(x).split()) for x in soup.stripped_strings]
