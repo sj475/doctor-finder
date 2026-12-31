@@ -598,7 +598,7 @@ def import_hrsa_health_centers(db: "SupabaseRest", session: requests.Session) ->
 
 
 def import_dshs_local_health_departments(db: "SupabaseRest", session: requests.Session) -> int:
-        response = session.get(DSHS_LOCAL_HEALTH_PAGE, timeout=(20, 120))
+    response = session.get(DSHS_LOCAL_HEALTH_PAGE, timeout=(20, 120))
     response.raise_for_status()
     soup = BeautifulSoup(response.text, "html.parser")
     lines = [" ".join(str(x).split()) for x in soup.stripped_strings]
