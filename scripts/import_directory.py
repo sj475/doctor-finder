@@ -821,13 +821,17 @@ def import_nppes(db: SupabaseRest, session: requests.Session, mode: str) -> int:
     return total + secondary_total
 
 
+
 def import_hhsc(db: SupabaseRest, session: requests.Session) -> int:
     total = 0
+    failures = []
+
     for title, page_url in HHSC_SOURCES:
         batch = f"hhsc-{slug(title)}-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
         source_name = f"Texas HHSC - {title}"
         chunk = []
         count = 0
+
         try:
             for row in iter_hhsc_source(session, title, page_url, batch):
                 chunk.append(row)
@@ -835,23 +839,38 @@ def import_hhsc(db: SupabaseRest, session: requests.Session) -> int:
                     db.upsert("clinics", chunk)
                     count += len(chunk)
                     chunk.clear()
+
             if chunk:
                 db.upsert("clinics", chunk)
                 count += len(chunk)
+
             if count:
-                db.rpc("finalize_hhsc_source_import", {"p_source_name": source_name, "p_batch_id": batch})
+                db.rpc("finalize_hhsc_source_import", {
+                    "p_source_name": source_name,
+                    "p_batch_id": batch
+                })
                 log_sync(db, source_name, batch, "succeeded", count)
                 total += count
                 print(f"{source_name}: upserted {count:,} records")
             else:
-                print(f"ERROR {source_name}: no parseable workbook records detected; existing records retained", file=sys.stderr)
-                log_sync(db, source_name, batch, "partial", 0, error="No workbook records parsed; existing records retained. Review the source page, workbook link and parser.")
+                message = "No parseable workbook records detected; existing records retained."
+                failures.append(f"{title}: {message}")
+                print(f"ERROR {source_name}: {message}", file=sys.stderr)
+                log_sync(db, source_name, batch, "partial", 0, error=message)
+
         except Exception as exc:
+            failures.append(f"{title}: {exc}")
             print(f"ERROR {source_name}: {exc}", file=sys.stderr)
             try:
                 log_sync(db, source_name, batch, "failed", count, error=str(exc))
             except Exception as log_exc:
                 print(f"ERROR unable to write source failure log: {log_exc}", file=sys.stderr)
+
+    if failures:
+        raise RuntimeError(
+            "One or more HHSC directory sources failed: " + "; ".join(failures)
+        )
+
     return total
 
 
