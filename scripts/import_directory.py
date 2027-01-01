@@ -342,6 +342,130 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
     # download. Fetch it directly so a 403 on the HHSC HTML page does not block
     # this source. Other HHSC categories continue using their existing page-link
     # discovery below.
+    if title == "Ambulatory Surgical Centers":
+        workbook_path = (
+            Path(__file__).resolve().parent.parent
+            / "directory-ambulatory-surgical-centers(1).xlsx"
+        )
+
+        if not workbook_path.is_file():
+            raise FileNotFoundError(
+                f"HHSC ambulatory surgical centers workbook not found: {workbook_path}"
+            )
+
+        workbook = load_workbook(
+            workbook_path, read_only=True, data_only=True
+        )
+        try:
+            sheet = workbook[workbook.sheetnames[0]]
+            rows = sheet.iter_rows(values_only=True)
+
+            header_map = None
+            for row_index, values in enumerate(rows):
+                normalized = [
+                    re.sub(r"[^a-z0-9]", "", str(value or "").casefold())
+                    for value in values
+                ]
+                if {
+                    "name", "licensenumber", "address",
+                    "city", "zip", "phone"
+                }.issubset(set(normalized)):
+                    header_map = {
+                        header: index
+                        for index, header in enumerate(normalized)
+                        if header
+                    }
+                    break
+                if row_index >= 12:
+                    break
+
+            if header_map is None:
+                raise ValueError(
+                    "Could not identify required headers in the HHSC "
+                    "ambulatory surgical centers workbook."
+                )
+
+            def value_at(values, column):
+                index = header_map.get(column)
+                if index is None or index >= len(values):
+                    return ""
+                value = values[index]
+                if value is None:
+                    return ""
+                if isinstance(value, float) and value.is_integer():
+                    return str(int(value))
+                return str(value).strip()
+
+            source_name = "Texas HHSC - Ambulatory Surgical Centers"
+            imported = 0
+
+            for values in rows:
+                name = value_at(values, "name")
+                if not name:
+                    continue
+
+                license_number = value_at(values, "licensenumber")
+                address = value_at(values, "address")
+                city = value_at(values, "city")
+                state = value_at(values, "state") or "TX"
+                postal = value_at(values, "zip")
+                phone = value_at(values, "phone")
+                ccn = value_at(values, "ccnnumber")
+
+                identity = "|".join((
+                    license_number,
+                    name.casefold(),
+                    address.casefold(),
+                    city.casefold(),
+                    postal,
+                ))
+                fingerprint = hashlib.sha256(
+                    identity.encode("utf-8")
+                ).hexdigest()[:18]
+
+                yield {
+                    "id": f"hhsc-asc-{fingerprint}",
+                    "npi": "",
+                    "entity_type": "facility",
+                    "name": name[:180],
+                    "category": "Ambulatory Surgical Center",
+                    "primary_taxonomy": "",
+                    "city": city[:90],
+                    "state": state[:2].upper(),
+                    "postal_code": postal[:12],
+                    "address": address[:250],
+                    "phone": phone[:40],
+                    "website": "",
+                    "source_url": page_url,
+                    "source_name": source_name,
+                    "status": (
+                        "Listed in Texas HHSC Ambulatory Surgical Centers "
+                        "directory; current license status must be verified "
+                        "through the Texas public license search"
+                    ),
+                    "listing_status": "public_record",
+                    "npi_status": "not_applicable",
+                    "license_status": "not_verified",
+                    "source_status": f"license={license_number};ccn={ccn}"[:100],
+                    "updated_at": utc_now(),
+                    "last_seen_batch": batch_id,
+                    "is_active": True,
+                }
+                imported += 1
+
+            if imported == 0:
+                raise ValueError(
+                    "HHSC ambulatory surgical centers workbook "
+                    "contained no records."
+                )
+
+            print(
+                f"HHSC Ambulatory Surgical Centers: "
+                f"parsed {imported:,} workbook rows"
+            )
+        finally:
+            workbook.close()
+        return
     if title == "General and Special Hospitals":
         file_url = (
             "https://www.hhs.texas.gov/sites/default/files/documents/"
