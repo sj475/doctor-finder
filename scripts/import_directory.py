@@ -345,7 +345,7 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
     if title == "Ambulatory Surgical Centers":
         workbook_path = (
             Path(__file__).resolve().parent.parent
-            / "directory-ambulatory-surgical-centers(1).xlsx"
+            / "directory-ambulatory-surgical-centers.xlsx"
         )
 
         if not workbook_path.is_file():
