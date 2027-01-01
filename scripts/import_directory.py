@@ -347,13 +347,19 @@ def iter_hhsc_source(session: requests.Session, title: str, page_url: str, batch
             "https://www.hhs.texas.gov/sites/default/files/documents/"
             "general-special-hospital-list.xlsx"
         )
-        download = session.get(file_url, timeout=(20, 120))
-        download.raise_for_status()
-        if not download.content:
-            raise ValueError("HHSC hospital workbook download was empty.")
+
+        workbook_path = (
+            Path(__file__).resolve().parent.parent
+            / "general-special-hospital-list (1).xlsx"
+        )
+
+        if not workbook_path.is_file():
+            raise FileNotFoundError(
+                f"HHSC hospital workbook not found: {workbook_path}"
+            )
 
         workbook = load_workbook(
-            io.BytesIO(download.content), read_only=True, data_only=True
+            workbook_path, read_only=True, data_only=True
         )
         try:
             sheet = workbook[workbook.sheetnames[0]]
